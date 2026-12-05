@@ -1,0 +1,72 @@
+name: Android APK Tam Surum Derleyici
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.3"
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/.android/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+
+    steps:
+      - name: Proje Dosyalarini Cek
+        uses: actions/checkout@v4
+
+      - name: Java 17 Kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Android Debug Keystore Olustur
+        run: |
+          mkdir -p /home/runner/.android
+          rm -f /home/runner/.android/debug.keystore
+          keytool -genkeypair -v -keystore /home/runner/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Neon Kesik,O=NeonStudio,C=TR"
+
+      - name: Godot 4 ve Android Sablonlarini Indir
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          mkdir -p /home/runner/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          mv templates/* /home/runner/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+
+      - name: Godot Editor Ayarlarini ve SDK Yolunu Yapilandir
+        run: |
+          mkdir -p /home/runner/.config/godot
+          SDK_PATH="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          cat <<EOF > /home/runner/.config/godot/editor_settings-4.3.tres
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${SDK_PATH}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "/home/runner/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cp /home/runner/.config/godot/editor_settings-4.3.tres /home/runner/.config/godot/editor_settings-4.tres
+
+      - name: Kurulabilir Android APK Derle
+        run: |
+          mkdir -p build
+          godot --headless --import || true
+          godot --headless --verbose --export-debug "Android APK" build/NeonKesik_Overdrive.apk
+          ls -lh build/NeonKesik_Overdrive.apk
+
+      - name: Hazir APK Paketini Yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonKesik-TamSurum-APK
+          path: build/NeonKesik_Overdrive.apk
+          
